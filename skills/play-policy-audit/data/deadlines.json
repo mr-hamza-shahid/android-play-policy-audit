@@ -1,0 +1,205 @@
+{
+  "_comment": "Dated Google Play requirements used by the scanner to decide NOW / SOON / LATER. Update this file when Google announces new dates. Every entry links to the official source.",
+  "last_verified": "2026-12-17",
+  "target_sdk": {
+    "source": "https://support.google.com/googleplay/android-developer/answer/11926878",
+    "phone": [
+      {
+        "min": 34,
+        "deadline": "2024-08-31",
+        "extension": "2024-11-01",
+        "status": "confirmed"
+      },
+      {
+        "min": 35,
+        "deadline": "2025-08-31",
+        "extension": "2025-11-01",
+        "status": "confirmed"
+      },
+      {
+        "min": 36,
+        "deadline": "2026-08-31",
+        "extension": "2026-11-01",
+        "status": "confirmed"
+      },
+      {
+        "min": 37,
+        "deadline": "2027-08-31",
+        "extension": "2027-11-01",
+        "status": "expected (Google raises it every August; not announced yet)"
+      }
+    ],
+    "wear": [
+      {
+        "min": 34,
+        "deadline": "2025-08-31",
+        "extension": "2025-11-01",
+        "status": "confirmed"
+      },
+      {
+        "min": 35,
+        "deadline": "2026-08-31",
+        "extension": "2026-11-01",
+        "status": "confirmed"
+      }
+    ],
+    "tv": [
+      {
+        "min": 34,
+        "deadline": "2025-08-31",
+        "extension": "2025-11-01",
+        "status": "confirmed"
+      }
+    ],
+    "existing_app_visibility_min": {
+      "phone": 35,
+      "wear": 34,
+      "tv": 33
+    }
+  },
+  "play_billing_library": {
+    "source": "https://developer.android.com/google/play/billing/deprecation-faq",
+    "_comment": "'unsupported' = after this date new apps and updates may not use this major version.",
+    "versions": [
+      {
+        "major": 5,
+        "unsupported": "2024-08-31",
+        "extension": "2024-11-01"
+      },
+      {
+        "major": 6,
+        "unsupported": "2025-08-31",
+        "extension": "2025-11-01"
+      },
+      {
+        "major": 7,
+        "unsupported": "2026-08-31",
+        "extension": "2026-11-01"
+      },
+      {
+        "major": 8,
+        "unsupported": "2027-08-31",
+        "extension": "2027-11-01"
+      },
+      {
+        "major": 9,
+        "unsupported": "2028-08-31",
+        "extension": "2028-11-01"
+      }
+    ]
+  },
+  "page_size_16kb": {
+    "source": "https://developer.android.com/guide/practices/page-sizes",
+    "updates_blocked_from": "2027-02-01",
+    "min_agp": "8.5.1",
+    "min_ndk_major": 28,
+    "by_form_factor": {
+      "_comment": "64-bit + 16 KB support dates that come earlier than the phone date for some form factors.",
+      "tv": {
+        "date": "2026-08-01",
+        "source": "https://android-developers.googleblog.com/2025/08/64-bit-app-compatibility-for-google-tv-android-tv.html"
+      },
+      "wear": {
+        "date": "2026-09-15",
+        "source": "https://support.google.com/googleplay/android-developer/answer/17492799",
+        "note": "from Play's app quality page as reported by other audit tools; confirm on the page"
+      }
+    }
+  },
+  "policy_changes": {
+    "source": "https://support.google.com/googleplay/android-developer/table/12921780",
+    "items": [
+      {
+        "id": "contacts-picker",
+        "date": "2027-01-27",
+        "title": "Broad contacts access restricted; use the Android Contact Picker"
+      },
+      {
+        "id": "location-button",
+        "date": "2027-01-27",
+        "title": "Apps targeting API 37+ must use the location button for one-time precise location"
+      },
+      {
+        "id": "call-log-verification",
+        "date": "2027-01-27",
+        "title": "READ_CALL_LOG no longer allowed for phone-call account verification"
+      },
+      {
+        "id": "fgs-geofencing",
+        "date": "2027-01-27",
+        "title": "Geofencing removed as an approved foreground service use case"
+      },
+      {
+        "id": "eligibility-subscriptions",
+        "date": "2027-01-27",
+        "title": "Eligibility-based subscription discounts (e.g. student plans) need clear disclosure"
+      },
+      {
+        "id": "memory-usage",
+        "date": "2027-02-15",
+        "title": "Memory usage must stay below Play's 90th-percentile thresholds"
+      },
+      {
+        "id": "dex-optimization",
+        "date": "2027-02-15",
+        "title": "Apps with >10 MB DEX (games >50 MB) need R8 optimization/shrinking/obfuscation"
+      },
+      {
+        "id": "appfunctions",
+        "date": "2027-04-14",
+        "title": "AppFunctions API: no deceiving AI agents, bypassing security or interfering with other apps"
+      },
+      {
+        "id": "local-network",
+        "date": "2027-08-25",
+        "title": "Local network permission restricted; API 37+ apps need a Play Console declaration"
+      },
+      {
+        "id": "manage-contacts",
+        "date": "2027-08-25",
+        "title": "WRITE_CONTACTS (manage contacts) restricted; Play Console declaration needed"
+      },
+      {
+        "id": "restore-credentials",
+        "date": "2027-04-01",
+        "date_precision": "month",
+        "title": "Apps with user sign-in (optional or required) must restore sign-in on a new device with the Restore Credentials API (zero-tap sign-in); games are exempt for now",
+        "source": "https://android-developers.googleblog.com/2026/08/app-quality-memory-optimization-secure-onboarding.html"
+      },
+      {
+        "id": "developer-verification-global",
+        "date": "2027-01-01",
+        "date_precision": "year",
+        "title": "Android developer verification expands to apps on certified devices in all countries during 2027",
+        "source": "https://developer.android.com/developer-verification"
+      }
+    ]
+  },
+  "console_gates": {
+    "_comment": "Play Console gates that are not tied to code. Shown as checklist items.",
+    "items": [
+      {
+        "id": "production-access",
+        "title": "Personal developer accounts created after 2023-11-13 need a closed test with at least 12 testers opted in for 14 days in a row before applying for production",
+        "source": "https://support.google.com/googleplay/android-developer/answer/14151465"
+      },
+      {
+        "id": "ad-id-declaration",
+        "title": "Every app must complete the Advertising ID declaration; apps targeting API 33+ that use the ad ID need the AD_ID permission",
+        "source": "https://support.google.com/googleplay/android-developer/answer/6048248"
+      },
+      {
+        "id": "developer-verification",
+        "title": "Register the app's package name and signing key for Android developer verification",
+        "source": "https://developer.android.com/developer-verification"
+      }
+    ]
+  },
+  "listing_limits": {
+    "source": "https://support.google.com/googleplay/android-developer/answer/9859152",
+    "title": 30,
+    "short_description": 80,
+    "full_description": 4000,
+    "min_phone_screenshots": 2
+  }
+}

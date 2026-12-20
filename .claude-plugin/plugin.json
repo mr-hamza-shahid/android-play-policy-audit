@@ -1,0 +1,10 @@
+{
+  "name": "play-policy-audit",
+  "version": "1.0.0",
+  "description": "Audits Android, Flutter, React Native and other mobile projects for Google Play policy problems, with fixes and deadlines, plus screenshot reviews of paywalls and ads.",
+  "author": { "name": "Muhammad Hamza Shahid", "url": "https://github.com/mr-hamza-shahid" },
+  "homepage": "https://github.com/mr-hamza-shahid/android-play-policy-audit",
+  "repository": "https://github.com/mr-hamza-shahid/android-play-policy-audit",
+  "license": "MIT",
+  "keywords": ["android","google-play","play-policy","flutter","audit","claude-code"]
+}

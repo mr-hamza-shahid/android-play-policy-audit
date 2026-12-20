@@ -1,0 +1,11 @@
+{
+  "name": "play-policy-audit",
+  "owner": { "name": "Muhammad Hamza Shahid", "url": "https://github.com/mr-hamza-shahid" },
+  "plugins": [
+    {
+      "name": "play-policy-audit",
+      "source": "./",
+      "description": "Audits Android, Flutter, React Native and other mobile projects for Google Play policy problems, with fixes and deadlines, plus screenshot reviews of paywalls and ads."
+    }
+  ]
+}

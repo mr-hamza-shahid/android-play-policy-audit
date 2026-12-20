@@ -1,0 +1,5 @@
+[versions]
+targetSdk = "34"
+billing = "6.2.1"
+[libraries]
+billing = { module = "com.android.billingclient:billing-ktx", version.ref = "billing" }
