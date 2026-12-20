@@ -37,6 +37,11 @@ SKIP_DIRS = {
     "__pycache__", "play-policy-audit",
 }
 SKIP_TOP = {"ios", "macos", "windows", "linux", "web"}            # Flutter / RN platform folders
+ADS_SDKS = ("play-services-ads", "google_mobile_ads", "react-native-google-mobile-ads", "applovin", "unity3d.ads",
+            "unity-ads", "audience-network", "facebook_audience", "ironsource", "mintegral", "vungle", "liftoff",
+            "pangle", "bytedance", "inmobi", "chartboost", "yandex.mobile.ads", "admob")
+# Release-like build variants that never ship to Play (baseline profile and benchmark plugins).
+NON_SHIPPING_VARIANTS = ("benchmark", "nonminified", "baselineprofile")
 SKIP_UNDER_SRC = {"test", "androidTest", "testDebug", "testRelease", "debug", "sharedTest"}
 CODE_EXT = (".kt", ".java", ".dart", ".js", ".jsx", ".ts", ".tsx")
 MAX_FILE_BYTES = 1_500_000
@@ -144,7 +149,7 @@ class Finding:
         self.id = fid
         self.title = title
         self.area = area
-        self.timing = timing          # now | soon | later
+        self.timing = timing          # now | soon | later | verify (a declaration or Console check, whatever the risk)
         self.risk = risk              # critical | high | medium | low | info
         self.certainty = certainty    # confirmed | likely | check
         self.why = why
@@ -163,6 +168,8 @@ class Finding:
             return "soon"
         if self.timing == "later":
             return "later"
+        if self.timing == "verify":
+            return "verify"
         if self.risk in ("low", "info"):
             return "advisory"
         if self.certainty == "check" and self.risk == "medium":
@@ -199,6 +206,7 @@ class Project:
         self.removed_permissions = {}  # name -> evidence (tools:node="remove" / Expo blockedPermissions)
         self.dependencies = set()  # lowercase coordinate / package names
         self.merged_manifests = [] # (path, ElementTree root) from build/intermediates or --artifact
+        self.stale_merged = []     # merged manifests skipped because the sources changed after that build
         self.manifest_source = "source"   # source | merged | artifact
         self.listing = {}          # locale -> {"title": (path, text), ..., "screenshots": n}
         self.secret_files = []     # (path, text)
@@ -335,6 +343,18 @@ class Project:
         for perm in list(self.removed_permissions):
             if not self.merged_manifests:
                 self.permissions.pop(perm, None)
+        if self.merged_manifests:
+            # The manifest merger always applies the app's own tools:node="remove", so a permission
+            # the source removes can't ship. If a merged manifest still lists it, that build is out of date.
+            for path, mroot in self.manifests:
+                mtext = read_text(path)
+                for tag in ("uses-permission", "uses-permission-sdk-23"):
+                    for el in mroot.iter(tag):
+                        perm = el.get(ANDROID_NS + "name")
+                        if perm and (el.get(TOOLS_NS + "node") or "") in ("remove", "removeAll"):
+                            idx = mtext.find('"%s"' % perm)
+                            self.removed_permissions[perm] = rel(self.root, path) + (":%d" % line_of(mtext, idx) if idx >= 0 else "")
+                            self.permissions.pop(perm, None)
         # Expo / app.json permissions
         android_cfg = (self.app_json.get("expo", self.app_json) or {}).get("android", {}) if isinstance(self.app_json, dict) else {}
         for perm in android_cfg.get("permissions", []) or []:
@@ -361,12 +381,33 @@ class Project:
                                and not d.startswith(".")]
             norm = dirpath.replace(os.sep, "/").lower()
             if "/intermediates/merged_manifest" in norm and "AndroidManifest.xml" in filenames \
-                    and "release" in norm and "androidtest" not in norm and "unittest" not in norm:
+                    and "release" in norm and "androidtest" not in norm and "unittest" not in norm \
+                    and not any(v in norm for v in NON_SHIPPING_VARIANTS):
                 path = os.path.join(dirpath, "AndroidManifest.xml")
                 try:
                     found.append((path, ET.parse(path).getroot()))
                 except ET.ParseError:
                     pass
+        # AGP writes the same variant's manifest to more than one intermediates folder. Keep the newest
+        # copy per module and variant so one build doesn't show up (and repeat its evidence) several times.
+        newest = {}
+        for path, mroot in found:
+            norm = path.replace(os.sep, "/")
+            module, _, tail = norm.partition("/build/intermediates/")
+            parts = tail.split("/")
+            variant = parts[1].lower() if len(parts) > 2 else ""
+            key = (module, variant)
+            if key not in newest or os.path.getmtime(path) > os.path.getmtime(newest[key][0]):
+                newest[key] = (path, mroot)
+        found = list(newest.values())
+        # A merged manifest older than the source manifests or Gradle files is from an old build and may
+        # list permissions that have since been removed. Skip it and say so.
+        src_times = [os.path.getmtime(p) for p, _ in self.manifests if os.path.isfile(p)] + \
+                    [os.path.getmtime(p) for p, _ in self.gradle_files if os.path.isfile(p)]
+        if src_times:
+            latest_src = max(src_times)
+            self.stale_merged = [p for p, _ in found if os.path.getmtime(p) + 2 < latest_src]
+            found = [(p, r) for p, r in found if p not in self.stale_merged]
         apps = [(p, r) for p, r in found if "android.intent.category.LAUNCHER" in ET.tostring(r, encoding="unicode")]
         self.merged_manifests = apps or found
         if self.merged_manifests:
@@ -449,15 +490,27 @@ class Project:
             elif m:
                 out.append((None, "Unity automatic (highest installed)", "ProjectSettings/ProjectSettings.asset"))
         rx = re.compile(r"\b%s(?:Version)?\s*(?:=|\(|\s)\s*([A-Za-z0-9_.()\[\]\"' ]+?)\s*(?:\)|;|\}|$|//)" % key, re.M)
-        for path, text in self.gradle_files:
+        for path, text in self.gradle_files + self.build_logic_files():
             if "settings.gradle" in path:
                 continue
             for m in rx.finditer(text):
+                if re.search(r"(?:testOptions|lint)\.\s*$", text[max(0, m.start() - 20):m.start()]):
+                    continue   # test / lint target, not the app's
                 raw = m.group(1).strip().strip("\"'")
                 if raw.lower().startswith(("version", "set")):
                     continue
                 val, raw = self.resolve_number(raw)
                 out.append((val, raw, "%s:%d" % (rel(self.root, path), line_of(text, m.start()))))
+        return out
+
+    def build_logic_files(self):
+        """Kotlin/Java sources of Gradle convention plugins (buildSrc/, build-logic/), where many
+        projects set compileSdk, minSdk and targetSdk instead of in build.gradle(.kts)."""
+        out = []
+        for path, text in self.code_files:
+            parts = os.path.normpath(rel(self.root, path)).split(os.sep)
+            if any(d in ("buildSrc", "build-logic") for d in parts[:-1]) and path.endswith((".kt", ".java")):
+                out.append((path, text))
         return out
 
     def agp_version(self):
@@ -835,10 +888,13 @@ class Auditor:
                      POLICY["deadlines"], (localnet or []) + (P("NEARBY_WIFI_DEVICES") or []), it["date"])
         health = [p for p in self.p.permissions if p.startswith("android.permission.health.")] + [b for b in ("BODY_SENSORS", "BODY_SENSORS_BACKGROUND") if P(b)]
         if health:
-            self.add("PERM-HEALTH", "Health Connect / body sensor permissions (%d)" % len(health), "Health", "now", "high", "check",
+            health_ev = []
+            for h in health:
+                health_ev += ["%s (%s)" % (e, h.split(".")[-1]) for e in (P(h) or [h])]
+            self.add("PERM-HEALTH", "Health Connect / body sensor permissions (%d)" % len(health), "Health", "verify", "high", "check",
                      "Health Connect data needs an approved declaration, a privacy policy, and must follow the Health apps policy (no ads use, no selling data).",
                      "Request only the data types you use and complete the Health Connect declaration and Health apps declaration.",
-                     POLICY["health"], health[:5])
+                     POLICY["health"], health_ev[:5])
         for name, fid, why in [
             ("SYSTEM_ALERT_WINDOW", "PERM-OVERLAY", "Overlays that cover other apps are a common Device and Network Abuse / deceptive behaviour finding."),
             ("PACKAGE_USAGE_STATS", "PERM-USAGE-STATS", "Usage access is personal and sensitive data; it needs a clear core use, prominent disclosure and a Data safety entry."),
@@ -965,12 +1021,28 @@ class Auditor:
                      "It has no effect on Android 11+ and reviewers read it as a broad-storage request.",
                      "Add android:maxSdkVersion=\"28\" (or \"29\" with requestLegacyExternalStorage) or remove it.",
                      POLICY["storage"], P("WRITE_EXTERNAL_STORAGE"))
-        if P("com.google.android.gms.permission.AD_ID") or self._ad_id_sdks():
-            ev = (P("com.google.android.gms.permission.AD_ID") or []) + ["dependency " + d for d in self._ad_id_sdks()]
-            self.add("CONSOLE-AD-ID", "Advertising ID: keep the Play Console declaration consistent", "Ads & Families", "now", "medium", "check",
+        ad_id = "com.google.android.gms.permission.AD_ID"
+        ad_id_removed = self.p.removed_permissions.get(ad_id)
+        if ad_id_removed and not P(ad_id) and not self._ads_sdks():
+            # The app removes AD_ID and has no ads SDK: the honest answer in Play Console is "No".
+            off = self._adid_collection_off()
+            self.add("CONSOLE-AD-ID", "Advertising ID removed: answer 'No' in Play Console", "Ads & Families", "verify", "low", "likely",
+                     "AD_ID is removed from the manifest%s, so the app can't read the advertising ID. Play Console's Advertising ID answer and the Data safety form must still match that." % (
+                         " and advertising ID collection is turned off" if off else ""),
+                     "Answer 'No' in App content > Advertising ID. Keep the tools:node=\"remove\" line%s, and re-check this after adding any ads or attribution SDK." % (
+                         "" if off else ", and turn off advertising ID collection in the SDKs (for Firebase: google_analytics_adid_collection_enabled = false)"),
+                     POLICY["ad_id"], [ad_id_removed] + off + ["dependency " + d for d in self._ad_id_sdks()][:2])
+        elif P(ad_id) or self._ad_id_sdks():
+            ev = (P(ad_id) or []) + ["dependency " + d for d in self._ad_id_sdks()]
+            self.add("CONSOLE-AD-ID", "Advertising ID: keep the Play Console declaration consistent", "Ads & Families", "verify", "medium", "check",
                      "The app (or an SDK such as AdMob or Firebase Analytics) uses the advertising ID. Play Console's Advertising ID declaration, the Data safety form and the merged manifest must agree; apps for children must not send it.",
                      "Answer 'Yes' in App content > Advertising ID and list the uses. If you don't use it, remove it with <uses-permission android:name=\"com.google.android.gms.permission.AD_ID\" tools:node=\"remove\"/> and disable collection in the SDKs.",
                      POLICY["ad_id"], ev[:4])
+        if self.p.stale_merged:
+            self.add("MERGED-STALE", "Skipped merged manifests from an old build", "Restricted permissions", "advisory", "info", "confirmed",
+                     "These release manifests are older than your source manifests or Gradle files, so they may list permissions or components you have since removed. The audit ignored them.",
+                     "Run a fresh release build and re-run the audit, or pass --artifact app-release.aab.",
+                     POLICY["permissions"], [rel(self.p.root, x) for x in self.p.stale_merged][:4])
         if not self.p.merged_manifests:
             merged = {}
             for dep, perms in MAY_ADD_PERMISSIONS.items():
@@ -984,6 +1056,21 @@ class Auditor:
                          "The release manifest is merged from every library. Play reviews the merged result, so declarations and Data safety must cover these too.",
                          "Build once and re-run with the merged manifest (it is read automatically from build/intermediates) or pass --artifact app-release.aab.",
                          POLICY["permissions"], ["%s from %s" % (k, ", ".join(sorted(v))) for k, v in sorted(merged.items())][:6])
+
+    def _ads_sdks(self):
+        return [s for s in ADS_SDKS if self.p.has_dep(s)]
+
+    def _adid_collection_off(self):
+        """Evidence that advertising ID collection is switched off (Firebase manifest flag)."""
+        out = []
+        for path, mroot in self.p.manifests:
+            mtext = read_text(path)
+            for el in mroot.iter("meta-data"):
+                if el.get(ANDROID_NS + "name") == "google_analytics_adid_collection_enabled" and \
+                        (el.get(ANDROID_NS + "value") or "").lower() == "false":
+                    idx = mtext.find("google_analytics_adid_collection_enabled")
+                    out.append(rel(self.p.root, path) + (":%d" % line_of(mtext, idx) if idx >= 0 else ""))
+        return out
 
     def _ad_id_sdks(self):
         return sorted({self.p.has_dep(d) for d in ("play-services-ads", "google_mobile_ads", "react-native-google-mobile-ads",
@@ -1158,9 +1245,7 @@ class Auditor:
                      POLICY["account_deletion"], (create[:2] + delete[:2]))
 
         # SDK-driven data collection
-        ads = [s for s in ("play-services-ads", "google_mobile_ads", "react-native-google-mobile-ads", "applovin", "unity3d.ads",
-                           "unity-ads", "audience-network", "facebook_audience", "ironsource", "mintegral", "vungle", "liftoff",
-                           "pangle", "bytedance", "inmobi", "chartboost", "yandex.mobile.ads", "admob") if p.has_dep(s)]
+        ads = [s for s in ADS_SDKS if p.has_dep(s)]
         if ads:
             self.add("ADS-SDK", "Ads SDKs: %s" % ", ".join(sorted(set(ads))), "Ads & Families", "now", "medium", "check",
                      "Ads policy bans disruptive/unexpected full-screen ads (e.g. on app launch or exit, during gameplay without a break) and ads that mimic app UI. If children are in your target audience, only Families self-certified ad SDKs are allowed. Ads use must be declared in Play Console and in Data safety.",
@@ -1414,7 +1499,8 @@ DECLARATIONS = [
     (("PERM-HEALTH",), "Health Connect and Health apps declarations"),
     (("ACCESSIBILITY-SERVICE",), "Accessibility API declaration"),
     (("VPN-SERVICE",), "VpnService declaration"),
-    (("CONSOLE-AD-ID", "ADS-AD-ID", "ADS-SDK"), "Advertising ID declaration and 'Contains ads'"),
+    (("CONSOLE-AD-ID", "ADS-AD-ID"), "Advertising ID declaration"),
+    (("ADS-SDK",), "'Contains ads' declaration"),
     (("ACCOUNT-DELETION-MISSING", "ACCOUNT-DELETION-VERIFY"), "Data safety: account deletion URL"),
     (("PERM-CONTACTS", "PERM-WRITE-CONTACTS"), "Contacts permission declaration (from the 2027 contacts policy)"),
     (("PERM-LOCAL-NETWORK",), "Local network permission declaration (API 37+)"),
